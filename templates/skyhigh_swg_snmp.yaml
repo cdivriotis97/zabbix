@@ -1,0 +1,602 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: e49e6fc564e44cf08589fa8114aaa717
+      name: Templates/Applications
+  templates:
+    - uuid: 40dedd6b19914396a896c95cb84df09f
+      template: 'Skyhigh SWG by SNMP'
+      name: 'Skyhigh SWG by SNMP'
+      description: |
+        Basic monitoring of Skyhigh Secure Web Gateway (formerly McAfee Web Gateway) by SNMP.
+        Standalone template: no linked templates.
+
+        Covers: ICMP and SNMP availability, proxy port and end-to-end probe through the proxy,
+        CPU/memory/uptime, HTTP/HTTPS request and traffic rates, clients, sockets,
+        blocked/malware connection rates, product version.
+
+        Setup:
+        1. Enable SNMP on the appliance and allow the Zabbix server/proxy IP.
+        2. Add an SNMP interface to the host (v2c or v3).
+        3. Check {$SWG.OID.BASE}: .1.3.6.1.4.1.59732.2.7 for SWG >= 12.2.2,
+           .1.3.6.1.4.1.1230.2.7 for older McAfee Web Gateway releases.
+        4. Adjust {$SWG.PROXY.PORT}, {$SWG.PROBE.URL} and {$SWG.PROBE.EXPECTED_CODE}.
+
+        Numeric OIDs only: no MIB file is required on the Zabbix server or proxy.
+      groups:
+        - name: Templates/Applications
+      items:
+        # ---------------------------------------------------------------- availability
+        - uuid: 90b7475c237f40d7b4a9a5c44a404b96
+          name: 'ICMP ping'
+          type: SIMPLE
+          key: icmpping
+          history: 7d
+          valuemap:
+            name: 'Service state'
+          tags:
+            - tag: component
+              value: health
+            - tag: component
+              value: network
+          triggers:
+            - uuid: 5f34feb7f0064158896b440af2c83977
+              expression: 'max(/Skyhigh SWG by SNMP/icmpping,#3)=0'
+              name: 'Skyhigh SWG: Unavailable by ICMP ping'
+              priority: HIGH
+              description: 'Last three attempts returned timeout. Check device connectivity.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: fc60c7026ce84a988c3fa8442e568fed
+          name: 'ICMP loss'
+          type: SIMPLE
+          key: icmppingloss
+          history: 7d
+          value_type: FLOAT
+          units: '%'
+          tags:
+            - tag: component
+              value: health
+            - tag: component
+              value: network
+          triggers:
+            - uuid: ff3c56c3301c46c482e98b2dcc944653
+              expression: 'min(/Skyhigh SWG by SNMP/icmppingloss,5m)>{$ICMP_LOSS_WARN} and min(/Skyhigh SWG by SNMP/icmppingloss,5m)<100'
+              name: 'Skyhigh SWG: High ICMP ping loss'
+              opdata: 'Loss: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              dependencies:
+                - name: 'Skyhigh SWG: Unavailable by ICMP ping'
+                  expression: 'max(/Skyhigh SWG by SNMP/icmpping,#3)=0'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: d16d2965c5ac4e569488cd40b1fc630b
+          name: 'ICMP response time'
+          type: SIMPLE
+          key: icmppingsec
+          history: 7d
+          value_type: FLOAT
+          units: s
+          tags:
+            - tag: component
+              value: health
+            - tag: component
+              value: network
+        - uuid: 5a5a740cfb56434d970c4a5606e851ca
+          name: 'SNMP agent availability'
+          type: INTERNAL
+          key: 'zabbix[host,snmp,available]'
+          history: 7d
+          description: |
+            Availability of the SNMP interface:
+            0 - not available, 1 - available, 2 - unknown.
+          valuemap:
+            name: 'Zabbix agent availability'
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: a0d5fc605a304432828a8ada0a6b26d0
+              expression: 'max(/Skyhigh SWG by SNMP/zabbix[host,snmp,available],{$SNMP.TIMEOUT})=0'
+              name: 'Skyhigh SWG: No SNMP data collection'
+              opdata: 'Current state: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              description: 'SNMP is not available for polling. Check SNMP settings on the appliance and the community/credentials on the host.'
+              dependencies:
+                - name: 'Skyhigh SWG: Unavailable by ICMP ping'
+                  expression: 'max(/Skyhigh SWG by SNMP/icmpping,#3)=0'
+              tags:
+                - tag: scope
+                  value: availability
+        # ---------------------------------------------------------------- proxy service
+        - uuid: 275e45c8bde549189754b012422b6da5
+          name: 'Proxy port {$SWG.PROXY.PORT} state'
+          type: SIMPLE
+          key: 'net.tcp.service[tcp,,{$SWG.PROXY.PORT}]'
+          history: 7d
+          valuemap:
+            name: 'Service state'
+          tags:
+            - tag: component
+              value: proxy
+          triggers:
+            - uuid: be66685a9eb447f29be0e78d35e5b762
+              expression: 'max(/Skyhigh SWG by SNMP/net.tcp.service[tcp,,{$SWG.PROXY.PORT}],#3)=0'
+              name: 'Skyhigh SWG: Proxy port {$SWG.PROXY.PORT} is down'
+              priority: HIGH
+              description: 'The proxy listener did not accept TCP connections for the last three checks.'
+              dependencies:
+                - name: 'Skyhigh SWG: Unavailable by ICMP ping'
+                  expression: 'max(/Skyhigh SWG by SNMP/icmpping,#3)=0'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: c2ccaf4510144d8d916ca189d24c9624
+          name: 'Proxy probe: HTTP status code'
+          type: HTTP_AGENT
+          key: swg.probe.status
+          history: 7d
+          trends: '0'
+          description: |
+            End-to-end check: fetches {$SWG.PROBE.URL} through the proxy and returns the HTTP status code.
+            Status codes are not enforced here (any code is accepted), the trigger compares it with {$SWG.PROBE.EXPECTED_CODE}.
+            If the proxy requires authentication, expect 407 or whitelist the Zabbix server/proxy IP.
+          url: '{$SWG.PROBE.URL}'
+          http_proxy: 'http://{HOST.CONN}:{$SWG.PROXY.PORT}'
+          follow_redirects: 'NO'
+          retrieve_mode: HEADERS
+          status_codes: ''
+          timeout: '{$SWG.PROBE.TIMEOUT}'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'HTTP/[0-9.]+ ([0-9]{3})'
+                - \1
+          tags:
+            - tag: component
+              value: proxy
+          triggers:
+            - uuid: dc51dc772b8e4054857ca0a577f3fa91
+              expression: 'last(/Skyhigh SWG by SNMP/swg.probe.status)<>{$SWG.PROBE.EXPECTED_CODE}'
+              name: 'Skyhigh SWG: Proxy probe returned unexpected HTTP code'
+              opdata: 'Code: {ITEM.LASTVALUE1}, expected: {$SWG.PROBE.EXPECTED_CODE}'
+              priority: AVERAGE
+              description: 'Fetching {$SWG.PROBE.URL} through the proxy did not return the expected status code.'
+              dependencies:
+                - name: 'Skyhigh SWG: Proxy port {$SWG.PROXY.PORT} is down'
+                  expression: 'max(/Skyhigh SWG by SNMP/net.tcp.service[tcp,,{$SWG.PROXY.PORT}],#3)=0'
+              tags:
+                - tag: scope
+                  value: availability
+            - uuid: 9a99b49975ad475f905d322f2716e946
+              expression: 'nodata(/Skyhigh SWG by SNMP/swg.probe.status,{$SWG.PROBE.NODATA})=1'
+              name: 'Skyhigh SWG: Proxy probe failed'
+              priority: HIGH
+              description: 'No response through the proxy for {$SWG.PROBE.NODATA} (connection error or timeout).'
+              dependencies:
+                - name: 'Skyhigh SWG: Proxy port {$SWG.PROXY.PORT} is down'
+                  expression: 'max(/Skyhigh SWG by SNMP/net.tcp.service[tcp,,{$SWG.PROXY.PORT}],#3)=0'
+              tags:
+                - tag: scope
+                  value: availability
+        # ---------------------------------------------------------------- system
+        - uuid: 4185217b78e14502a5d333aaf90e2d01
+          name: 'System name'
+          type: SNMP_AGENT
+          snmp_oid: 1.3.6.1.2.1.1.5.0
+          key: system.name
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          inventory_link: NAME
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+        - uuid: 9379ad0f0dba45acb775d2de9ec51f11
+          name: 'Uptime'
+          type: SNMP_AGENT
+          snmp_oid: 1.3.6.1.2.1.1.3.0
+          key: system.uptime
+          history: 7d
+          value_type: FLOAT
+          units: uptime
+          description: 'sysUpTime (SNMP agent uptime).'
+          preprocessing:
+            - type: MULTIPLIER
+              parameters:
+                - '0.01'
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: 987c8f10a9514b6c8141a6a8892c2c1d
+              expression: 'last(/Skyhigh SWG by SNMP/system.uptime)<10m'
+              name: 'Skyhigh SWG: Host has been restarted'
+              event_name: 'Skyhigh SWG: Host has been restarted (uptime < 10m)'
+              priority: INFO
+              manual_close: 'YES'
+              dependencies:
+                - name: 'Skyhigh SWG: No SNMP data collection'
+                  expression: 'max(/Skyhigh SWG by SNMP/zabbix[host,snmp,available],{$SNMP.TIMEOUT})=0'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: 17f18d36e4f849539300885e2c30017d
+          name: 'CPU utilization'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.5.1.0'
+          key: swg.cpu.util
+          history: 7d
+          value_type: FLOAT
+          units: '%'
+          description: 'stCPULoad.'
+          tags:
+            - tag: component
+              value: cpu
+          triggers:
+            - uuid: 2051d3dc91604301b7f56e4abd1bd3e4
+              expression: 'min(/Skyhigh SWG by SNMP/swg.cpu.util,5m)>{$SWG.CPU.UTIL.MAX}'
+              name: 'Skyhigh SWG: High CPU utilization'
+              event_name: 'Skyhigh SWG: High CPU utilization (over {$SWG.CPU.UTIL.MAX}% for 5m)'
+              opdata: 'Current utilization: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: 7f2b41d1f4c74eef8579161c9711655e
+          name: 'Memory utilization'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.5.15.0'
+          key: swg.memory.util
+          history: 7d
+          value_type: FLOAT
+          units: '%'
+          description: 'stMemoryUsage.'
+          tags:
+            - tag: component
+              value: memory
+          triggers:
+            - uuid: aafee2f4e84248a8a1da926b6fc30dad
+              expression: 'min(/Skyhigh SWG by SNMP/swg.memory.util,5m)>{$SWG.MEMORY.UTIL.MAX}'
+              name: 'Skyhigh SWG: High memory utilization'
+              event_name: 'Skyhigh SWG: High memory utilization (over {$SWG.MEMORY.UTIL.MAX}% for 5m)'
+              opdata: 'Current utilization: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              tags:
+                - tag: scope
+                  value: performance
+        # ---------------------------------------------------------------- product
+        - uuid: 455a662b8b454b5bbbae5b9c6f886d83
+          name: 'Product name'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.1.1.0'
+          key: swg.product.name
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          inventory_link: HARDWARE
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+        - uuid: 94f15f9907e648ce9dda5bab0b6e704d
+          name: 'Product version'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.1.3.0'
+          key: swg.product.version
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          inventory_link: SOFTWARE
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: 05affbbac8924b1e8d82360388a81a6a
+              expression: 'last(/Skyhigh SWG by SNMP/swg.product.version,#1)<>last(/Skyhigh SWG by SNMP/swg.product.version,#2) and length(last(/Skyhigh SWG by SNMP/swg.product.version))>0'
+              name: 'Skyhigh SWG: Product version has changed'
+              opdata: 'Current version: {ITEM.LASTVALUE1}'
+              priority: INFO
+              manual_close: 'YES'
+              recovery_mode: NONE
+              tags:
+                - tag: scope
+                  value: notice
+        # ---------------------------------------------------------------- proxy load
+        - uuid: 47ed378a224e4802a4a8d059383fd999
+          name: 'Connected clients'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.5.2.0'
+          key: swg.clients
+          history: 7d
+          description: 'stClientCount.'
+          tags:
+            - tag: component
+              value: proxy
+        - uuid: e3151b5c49944c53ba6b9c394dea406f
+          name: 'Open network sockets'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.5.3.0'
+          key: swg.sockets
+          history: 7d
+          description: 'stConnectedSockets: open network sockets in use by the proxy.'
+          tags:
+            - tag: component
+              value: proxy
+        - uuid: f36fffa44d8548c78844e3b45c844e50
+          name: 'HTTP requests per second'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.2.1.0'
+          key: swg.http.requests.rate
+          history: 7d
+          value_type: FLOAT
+          units: '!req/s'
+          description: 'stHttpRequests (counter).'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: http
+        - uuid: dd4fa74864ce4432befc71ea2c80533f
+          name: 'HTTPS requests per second'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.3.1.0'
+          key: swg.https.requests.rate
+          history: 7d
+          value_type: FLOAT
+          units: '!req/s'
+          description: 'stHttpsRequests (counter).'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: https
+        - uuid: b3a84692cad94b2f98679703dc00b200
+          name: 'HTTP traffic'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.2.2.0'
+          key: swg.http.traffic.rate
+          history: 7d
+          value_type: FLOAT
+          units: Bps
+          description: 'stHttpTraffic (counter, bytes).'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: http
+        - uuid: 234ead3d1bbe4f9ea9ead5423f3d90a6
+          name: 'HTTPS traffic'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.3.2.0'
+          key: swg.https.traffic.rate
+          history: 7d
+          value_type: FLOAT
+          units: Bps
+          description: 'stHttpsTraffic (counter, bytes).'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: https
+        - uuid: f040e61dfbca40959dfb61d78aab964f
+          name: 'Time for transaction'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.5.8.0'
+          key: swg.transaction.time
+          history: 7d
+          value_type: FLOAT
+          units: s
+          description: 'stTimeForTransaction (milliseconds on the appliance, stored in seconds).'
+          preprocessing:
+            - type: MULTIPLIER
+              parameters:
+                - '0.001'
+          tags:
+            - tag: component
+              value: proxy
+        - uuid: 77cd7badb9474273abcd13d615649aba
+          name: 'DNS resolution time'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.5.6.0'
+          key: swg.dns.time
+          history: 7d
+          value_type: FLOAT
+          units: s
+          description: 'stResolveHostViaDNS (milliseconds on the appliance, stored in seconds).'
+          preprocessing:
+            - type: MULTIPLIER
+              parameters:
+                - '0.001'
+          tags:
+            - tag: component
+              value: dns
+        # ---------------------------------------------------------------- security
+        - uuid: 8c52ae610d834ba49b3e025188ba2fc0
+          name: 'Legitimate connections per second'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.1.3.0'
+          key: swg.connections.legitimate.rate
+          history: 7d
+          value_type: FLOAT
+          units: '!conn/s'
+          description: 'stConnectionsLegitimate (counter).'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: security
+        - uuid: 6527794d7b624d1ebb0113b72b79f20b
+          name: 'Blocked connections per second'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.1.5.0'
+          key: swg.connections.blocked.rate
+          history: 7d
+          value_type: FLOAT
+          units: '!conn/s'
+          description: 'stConnectionsBlocked (counter).'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: security
+        - uuid: acdc219c99ab4f5bb47c6542a61bae07
+          name: 'Malware detected per second'
+          type: SNMP_AGENT
+          snmp_oid: '{$SWG.OID.BASE}.2.1.2.0'
+          key: swg.malware.rate
+          history: 7d
+          value_type: FLOAT
+          units: '!inf/s'
+          description: 'stMalwareDetected (counter).'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: security
+      tags:
+        - tag: class
+          value: software
+        - tag: target
+          value: skyhigh-swg
+      macros:
+        - macro: '{$ICMP_LOSS_WARN}'
+          value: '20'
+        - macro: '{$SNMP.TIMEOUT}'
+          value: 5m
+          description: 'Time interval for the SNMP availability trigger.'
+        - macro: '{$SWG.OID.BASE}'
+          value: .1.3.6.1.4.1.59732.2.7
+          description: 'SWG MIB root. Use .1.3.6.1.4.1.1230.2.7 for McAfee Web Gateway older than 12.2.2.'
+        - macro: '{$SWG.PROXY.PORT}'
+          value: '9090'
+          description: 'Proxy listener port.'
+        - macro: '{$SWG.PROBE.URL}'
+          value: 'http://www.example.com/'
+          description: 'URL fetched through the proxy by the end-to-end probe. Prefer plain HTTP.'
+        - macro: '{$SWG.PROBE.EXPECTED_CODE}'
+          value: '200'
+          description: 'HTTP status code expected from the probe.'
+        - macro: '{$SWG.PROBE.TIMEOUT}'
+          value: 10s
+        - macro: '{$SWG.PROBE.NODATA}'
+          value: 5m
+          description: 'Raise "Proxy probe failed" when the probe returns nothing for this long.'
+        - macro: '{$SWG.CPU.UTIL.MAX}'
+          value: '90'
+        - macro: '{$SWG.MEMORY.UTIL.MAX}'
+          value: '90'
+      valuemaps:
+        - uuid: 7197ee6d0334460abb5bc46a94ea858a
+          name: 'Service state'
+          mappings:
+            - value: '0'
+              newvalue: Down
+            - value: '1'
+              newvalue: Up
+        - uuid: b67fa57bcaba45cdb6fa4d1ceb9afdb1
+          name: 'Zabbix agent availability'
+          mappings:
+            - value: '0'
+              newvalue: 'not available'
+            - value: '1'
+              newvalue: available
+            - value: '2'
+              newvalue: unknown
+  graphs:
+    - uuid: d63a265d6e024013836d9df06a1caa99
+      name: 'Skyhigh SWG: Requests per second'
+      graph_items:
+        - color: 1A7C11
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.http.requests.rate
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.https.requests.rate
+    - uuid: d4ca428034404ff592d33399bb5fa699
+      name: 'Skyhigh SWG: Traffic'
+      graph_items:
+        - color: 1A7C11
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.http.traffic.rate
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.https.traffic.rate
+    - uuid: 28d62b4ae2074ddf99fe3af0638c824a
+      name: 'Skyhigh SWG: Clients and sockets'
+      graph_items:
+        - color: 1A7C11
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.clients
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.sockets
+    - uuid: 27e95502443744d1bd712d87f5015161
+      name: 'Skyhigh SWG: CPU and memory'
+      ymax_type: FIXED
+      graph_items:
+        - color: 1A7C11
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.cpu.util
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.memory.util
+    - uuid: 01fb6eaf4d7c4c1ba84d6ede3ed61c01
+      name: 'Skyhigh SWG: Connections'
+      graph_items:
+        - color: 1A7C11
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.connections.legitimate.rate
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.connections.blocked.rate
+        - sortorder: '2'
+          color: 2774A4
+          item:
+            host: 'Skyhigh SWG by SNMP'
+            key: swg.malware.rate
