@@ -2,7 +2,7 @@ zabbix_export:
   version: '7.0'
   template_groups:
     - uuid: e49e6fc564e44cf08589fa8114aaa717
-      name: Templates/Applications
+      name: Templates/Network devices
   templates:
     - uuid: 40dedd6b19914396a896c95cb84df09f
       template: 'Skyhigh SWG by SNMP'
@@ -24,7 +24,7 @@ zabbix_export:
 
         Numeric OIDs only: no MIB file is required on the Zabbix server or proxy.
       groups:
-        - name: Templates/Applications
+        - name: Templates/Network devices
       items:
         # ---------------------------------------------------------------- availability
         - uuid: 90b7475c237f40d7b4a9a5c44a404b96
