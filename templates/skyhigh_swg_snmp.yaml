@@ -546,18 +546,6 @@ zabbix_export:
           item:
             host: 'Skyhigh SWG by SNMP'
             key: swg.https.requests.rate
-    - uuid: d4ca428034404ff592d33399bb5fa699
-      name: 'Skyhigh SWG: Traffic'
-      graph_items:
-        - color: 1A7C11
-          item:
-            host: 'Skyhigh SWG by SNMP'
-            key: swg.http.traffic.rate
-        - sortorder: '1'
-          color: F63100
-          item:
-            host: 'Skyhigh SWG by SNMP'
-            key: swg.https.traffic.rate
     - uuid: 28d62b4ae2074ddf99fe3af0638c824a
       name: 'Skyhigh SWG: Clients and sockets'
       graph_items:
@@ -572,7 +560,6 @@ zabbix_export:
             key: swg.sockets
     - uuid: 27e95502443744d1bd712d87f5015161
       name: 'Skyhigh SWG: CPU and memory'
-      ymax_type: FIXED
       graph_items:
         - color: 1A7C11
           item:
@@ -583,20 +570,3 @@ zabbix_export:
           item:
             host: 'Skyhigh SWG by SNMP'
             key: swg.memory.util
-    - uuid: 01fb6eaf4d7c4c1ba84d6ede3ed61c01
-      name: 'Skyhigh SWG: Connections'
-      graph_items:
-        - color: 1A7C11
-          item:
-            host: 'Skyhigh SWG by SNMP'
-            key: swg.connections.legitimate.rate
-        - sortorder: '1'
-          color: F63100
-          item:
-            host: 'Skyhigh SWG by SNMP'
-            key: swg.connections.blocked.rate
-        - sortorder: '2'
-          color: 2774A4
-          item:
-            host: 'Skyhigh SWG by SNMP'
-            key: swg.malware.rate
