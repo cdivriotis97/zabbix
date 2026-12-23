@@ -30,6 +30,7 @@ Numeric OIDs only, so no MIB file is needed on the Zabbix server or proxy contai
 | `{$SWG.PROBE.EXPECTED_CODE}` | `200` | Expected HTTP code from the probe |
 | `{$SWG.PROBE.TIMEOUT}` | `10s` | Probe timeout |
 | `{$SWG.PROBE.NODATA}` | `5m` | Probe silence before alerting |
+| `{$SWG.MIB.NODATA}` | `10m` | SWG MIB silence before alerting |
 | `{$SWG.CPU.UTIL.MAX}` | `90` | CPU warning threshold (%) |
 | `{$SWG.MEMORY.UTIL.MAX}` | `90` | Memory warning threshold (%) |
 | `{$SNMP.TIMEOUT}` | `5m` | SNMP availability window |
@@ -53,12 +54,14 @@ Numeric OIDs only, so no MIB file is needed on the Zabbix server or proxy contai
 | Proxy probe failed (no response) | High |
 | Proxy probe returned unexpected HTTP code | Average |
 | No SNMP data collection | Warning |
+| No data from the SWG MIB | Warning |
 | High ICMP ping loss | Warning |
 | High CPU / memory utilization | Warning |
 | Host has been restarted | Info |
 | Product version has changed | Info |
 
-Dependencies: SNMP, port and loss triggers depend on ICMP; probe triggers depend on the port trigger.
+Dependencies: SNMP, port and loss triggers depend on ICMP; probe triggers depend on the port trigger;
+the SWG MIB trigger depends on SNMP.
 
 **Validation**
 
