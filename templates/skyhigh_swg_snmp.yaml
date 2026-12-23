@@ -135,25 +135,33 @@ zabbix_export:
                   value: availability
         - uuid: c2ccaf4510144d8d916ca189d24c9624
           name: 'Proxy probe: HTTP status code'
-          type: HTTP_AGENT
+          type: SCRIPT
           key: swg.probe.status
           history: 7d
           trends: '0'
+          params: |
+            var params = JSON.parse(value),
+                host = params.host.indexOf(':') === -1 ? params.host : '[' + params.host + ']',
+                request = new HttpRequest();
+
+            request.setProxy('http://' + host + ':' + params.port);
+            request.get(params.url);
+
+            return request.getStatus();
           description: |
             End-to-end check: fetches {$SWG.PROBE.URL} through the proxy and returns the HTTP status code.
             Status codes are not enforced here (any code is accepted), the trigger compares it with {$SWG.PROBE.EXPECTED_CODE}.
             If the proxy requires authentication, expect 407 or whitelist the Zabbix server/proxy IP.
-          url: '{$SWG.PROBE.URL}'
-          http_proxy: 'http://{HOST.CONN}:{$SWG.PROXY.PORT}'
-          follow_redirects: 'NO'
-          retrieve_mode: HEADERS
-          status_codes: ''
+            Redirects are followed: the code is the one of the final response.
+            Script item because the HTTP agent "HTTP proxy" field does not resolve {HOST.CONN}.
           timeout: '{$SWG.PROBE.TIMEOUT}'
-          preprocessing:
-            - type: REGEX
-              parameters:
-                - 'HTTP/[0-9.]+ ([0-9]{3})'
-                - \1
+          parameters:
+            - name: host
+              value: '{HOST.CONN}'
+            - name: port
+              value: '{$SWG.PROXY.PORT}'
+            - name: url
+              value: '{$SWG.PROBE.URL}'
           tags:
             - tag: component
               value: proxy
@@ -241,6 +249,17 @@ zabbix_export:
             - tag: component
               value: cpu
           triggers:
+            - uuid: 6d1c0f5be2a74c1e9b34f07a58c2e916
+              expression: 'nodata(/Skyhigh SWG by SNMP/swg.cpu.util,{$SWG.MIB.NODATA})=1'
+              name: 'Skyhigh SWG: No data from the SWG MIB'
+              priority: WARNING
+              description: 'SNMP may answer while the SWG MIB does not. Check {$SWG.OID.BASE} against the appliance version.'
+              dependencies:
+                - name: 'Skyhigh SWG: No SNMP data collection'
+                  expression: 'max(/Skyhigh SWG by SNMP/zabbix[host,snmp,available],{$SNMP.TIMEOUT})=0'
+              tags:
+                - tag: scope
+                  value: availability
             - uuid: 2051d3dc91604301b7f56e4abd1bd3e4
               expression: 'min(/Skyhigh SWG by SNMP/swg.cpu.util,5m)>{$SWG.CPU.UTIL.MAX}'
               name: 'Skyhigh SWG: High CPU utilization'
@@ -512,6 +531,9 @@ zabbix_export:
         - macro: '{$SWG.PROBE.NODATA}'
           value: 5m
           description: 'Raise "Proxy probe failed" when the probe returns nothing for this long.'
+        - macro: '{$SWG.MIB.NODATA}'
+          value: 10m
+          description: 'Raise "No data from the SWG MIB" when CPU utilization is missing for this long.'
         - macro: '{$SWG.CPU.UTIL.MAX}'
           value: '90'
         - macro: '{$SWG.MEMORY.UTIL.MAX}'
